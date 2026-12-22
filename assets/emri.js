@@ -1,16 +1,17 @@
 /* Hero scene: a small body on an inclined, eccentric orbit around a spinning black hole, passing through
-   the disc, with its gravitational waveform underneath.
+   the disc, which glows for a while where the body went through. Its gravitational waveform runs underneath.
    "Throw in a star" sends in a star that is torn apart near the hole; its debris falls back onto the disc.
 
    What is computed: every body and every piece of debris follows a Kerr geodesic (a = 0.7), integrated in
    Boyer-Lindquist coordinates. Light bending is Schwarzschild: each pixel's ray is followed through up to three
    crossings of the disc plane, so the far side is lifted over the hole and the underside and the photon ring show
    inside the inner edge. The bodies are placed with the same rays (direct image only).
-   The disc is shaded by a thin-disc flux profile with the Kerr redshift of circular orbits.
+   The disc is shaded by a thin-disc flux profile with the Kerr redshift of circular orbits, and the
+   glowing patches are sheared and carried round at the Kerr orbital frequency.
    The gravitational waveform is the plus polarisation, as seen from the current viewing angle, from the quadrupole
    formula applied to the Kerr orbit with Boyer-Lindquist coordinates read as flat spherical ones (a "numerical
    kludge"). It follows the small body only: no radiation reaction, and nothing from the thrown-in star.
-   What is schematic: the colours, the texture of the disc, light travel times (left out), and the energy
+   What is schematic: the colours, the texture of the disc, the glow (purely visual), light travel times (left out), and the energy
    spread of the debris (exaggerated).
    Lengths and times are in units of M. Without JavaScript or WebGL 2 a still (assets/emri.webp) is shown. */
 (() => {
@@ -104,12 +105,13 @@
   const cover = r => 0.97 * ease(RIN, RIN + 0.35, r) * (1 - ease(RFADE, ROUT, r));
 
   // ---- the disc, drawn by the graphics card ----
+  const NF = 28;                                             // glowing patches drawn at once
   const VS = `#version 300 es
   void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1., 0., 1.); }`;
   const FS = `#version 300 es
   precision highp float; precision highp int; precision highp sampler2D;
   uniform sampler2D rays, glow;
-  uniform vec2 size; uniform float S, tilt, az, time; uniform int pass;
+  uniform vec2 size; uniform float S, tilt, az, time; uniform int pass, nf; uniform vec4 hot[${NF}]; uniform vec2 heat[${NF}];
   out vec4 o;
   const float PI = 3.14159265, BC = ${BC}, SPIN = 0.7, RIN = 3.393, ROUT = 31.;
   float uAt(float b, float psi) {
@@ -149,6 +151,15 @@
     float F = max(0., 1. - sqrt(RIN * .985 / r)) / (r * r * r) * g2 * g2 * 1900.;
     float n = gas(r, ph), v = .86 * pow(F, .27) * (.80 + .40 * n);
     vec3 c = ramp(v) * (.62 + .76 * n);
+    float h = 0.;
+    for (int i = 0; i < nf; i++) {                           // a round spot at first, sheared by the flow since
+      float dr = r - hot[i].x, d = ph - hot[i].y - omega(r) * hot[i].z, s = heat[i].y;
+      if (abs(dr) > 3.5 * s) continue;
+      d = (d - 2. * PI * floor(d / (2. * PI) + .5)) * hot[i].x;
+      h += heat[i].x * exp(-.5 * (dr * dr + d * d) / (s * s));
+    }
+    h *= g2 * g * (.7 + .6 * n);
+    c += vec3(1.25, .80, .34) * h + vec3(.55, .60, .55) * h * h;
     return vec4(c, 1.) * cov;
   }
   vec4 scene(vec2 at) {                                      // front to back through the crossings of the disc plane
@@ -194,7 +205,7 @@
   if (!prog) return;
   gl.useProgram(prog);
   const loc = n => gl.getUniformLocation(prog, n), un = {};
-  for (const n of ['rays', 'glow', 'size', 'S', 'tilt', 'az', 'time', 'pass']) un[n] = loc(n);
+  for (const n of ['rays', 'glow', 'size', 'S', 'tilt', 'az', 'time', 'pass', 'nf', 'hot', 'heat']) un[n] = loc(n);
   gl.bindVertexArray(gl.createVertexArray());
   const texture = (unit, filter) => {
     const x = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, x);
@@ -210,7 +221,14 @@
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     return fb;
   });
+  const hot = new Float32Array(4 * NF), heat = new Float32Array(2 * NF);
   function drawDisc(now) {
+    let n = 0;
+    for (let i = spots.length - 1; i >= 0 && n < NF; i--) {
+      const f = spots[i], age = now - f.t; if (age < 0 || age > 210) continue;
+      hot.set([f.r, f.ph, age, 0], 4 * n); heat.set([2.1 * min(1.1, 0.25 + f.size) * glow(age), 0.5 + 0.75 * f.size], 2 * n); n++;
+    }
+    gl.uniform1i(un.nf, n); gl.uniform4fv(un.hot, hot); gl.uniform2fv(un.heat, heat);
     gl.uniform1f(un.S, S); gl.uniform1f(un.tilt, tilt); gl.uniform1f(un.az, az); gl.uniform1f(un.time, now);
     const run = (pass, fb, src, w, h) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
@@ -242,7 +260,8 @@
   const body = Float64Array.of(20, PI / 2, 2.2, 0, -sqrt(Q0));
   const STAR = { L: 3.27274390379, Q: 2.12319713713, RT: 9 };                 // parabolic, periapsis 4.5, inclination 24 degrees
   const RATE = 40, DT = 0.5, SPAN = 1500, EVERY = 4, TRAIL = 110;             // a trail point every EVERY steps
-  let t = 0, steps = 0, rest = 0, trail = [], wave = [], star = null, debris = [], visible = true, raf = 0, last = 0;
+  let t = 0, steps = 0, rest = 0, trail = [], wave = [], spots = [], star = null, debris = [], visible = true, raf = 0, last = 0;
+  const glow = x => (1 - exp(-x / 7)) * exp(-x / 30) * 1.75;  // quick to light up, slower to fade
   function disrupt() {                                       // frozen-in energies: the near side is bound, the far side escapes
     const [r, th, ph, , pth] = star.y;
     for (let i = 0; i < 900; i++) {
@@ -263,18 +282,22 @@
   }
   const was = new Float64Array(3);                           // where the body was one step ago, to draw between steps
   function advance() {
+    const c0 = cos(body[1]);
     was.set(body.subarray(0, 3));
     step(body, E0, L0, DT);
     t += DT; steps++;
     radiate();
+    if (c0 * cos(body[1]) < 0) { spots.push({ t, r: body[0], ph: body[2], size: Math.pow(11 / body[0], 0.9) }); while (spots.length && t - spots[0].t > 210) spots.shift(); }
     if (steps % EVERY === 0) { trail.push({ y: Array.from(body.subarray(0, 3)), p: null }); if (trail.length > TRAIL) trail.shift(); }
     if (star) { star.was = star.y.slice(0, 3); step(star.y, 1, star.L, DT); if (star.y[0] < STAR.RT) disrupt(); }
+    let spark = 0;
     for (let i = debris.length - 1; i >= 0; i--) {
       const d = debris[i], z = cos(d.y[1]);
       d.was.set(d.y.subarray(0, 3));
       step(d.y, d.E, d.L, DT);
       const r = d.y[0], back = t - d.t > 110;
       const lands = back && z * cos(d.y[1]) < 0 && r > RIN && r < 26 && random() < 0.6;
+      if (lands && spark++ < 1) spots.push({ t, r, ph: d.y[2], size: 0.09 });
       if (lands || !(r > RH * 1.03) || r > 55 || t - d.t > 1500) debris.splice(i, 1);
     }
   }
