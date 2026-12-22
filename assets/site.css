@@ -1,4 +1,4 @@
-/* Conor Dyson, personal site. Blue-grey walls at dusk and one warm light, kept for the scene's flares and the buttons.
+/* Conor Dyson, personal site. Blue-grey walls at dusk and one warm light, kept for the scene and the buttons.
    Display: Newsreader, light and in sentence case. Text: Instrument Sans. */
 
 :root {
@@ -50,18 +50,16 @@ main .sleeve, .foot { background: var(--night); }
 /* hero */
 .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 3.5rem; align-items: center; padding-top: 1rem; padding-bottom: 4rem; }
 .scene { margin: 0; position: relative; }
-.scene img, .scene-wrap { display: block; width: 100%; max-width: 640px; aspect-ratio: 10 / 9; }
+.scene img, .scene-wrap { display: block; width: 100%; max-width: 640px; aspect-ratio: 100 / 79; }
 /* interactive version (assets/emri.js) */
 .scene-wrap { position: relative; }
 .scene-wrap canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
 .scene-wrap .scene-disc { height: auto; }
 .scene-wrap canvas:active { cursor: grabbing; }
-.scene-star { position: absolute; left: 4%; bottom: 35%; min-height: 40px; padding: .4rem .95rem; border: 1px solid rgba(233, 196, 111, .45); border-radius: 999px; background: rgba(17, 26, 34, .55); color: #f0cf82; font: 500 .92rem/1.2 var(--text); cursor: pointer; transition: opacity .3s; }
+.scene-star { position: absolute; left: 4%; bottom: 26%; min-height: 40px; padding: .4rem .95rem; border: 1px solid rgba(233, 196, 111, .45); border-radius: 999px; background: rgba(17, 26, 34, .55); color: #f0cf82; font: 500 .92rem/1.2 var(--text); cursor: pointer; transition: opacity .3s; }
 .scene-star:hover { background: rgba(233, 196, 111, .16); }
 .scene-star:disabled { opacity: .35; cursor: default; }
-.scene-label { position: absolute; left: 4%; font-size: .85rem; line-height: 1; pointer-events: none; }
-.scene-label.x { bottom: 28%; color: #f0cf82; }
-.scene-label.gw { bottom: 14.5%; color: #a9cbdf; }
+.scene-label { position: absolute; left: 4%; bottom: 17.5%; color: #a9cbdf; font-size: .85rem; line-height: 1; pointer-events: none; }
 
 .name { font: 400 clamp(3rem, 5.6vw, 4.6rem)/1.02 var(--display); letter-spacing: -.02em; margin: 0 0 1.1rem; }
 .role { font-weight: 600; font-size: 1.15rem; line-height: 1.4; margin: 0 0 1rem; max-width: 26em; }

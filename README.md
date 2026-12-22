@@ -6,7 +6,7 @@ Personal website of Conor Dyson, served by GitHub Pages. Plain HTML and CSS, no 
 - `research.html`: themes, full publication list, code
 - `about.html`: background, timeline, rugby, music and art
 - `assets/site.css`: all styling (dusk blue with one warm light, Newsreader + Instrument Sans)
-- `assets/emri.js`: the hero scene. A small body on a Kerr geodesic crosses the disc of a spinning black hole and sets off a flare each time, with the X-ray light curve and gravitational waveform underneath; "Throw in a star" adds a tidal disruption. The notes at the top say what is computed and what is schematic
+- `assets/emri.js`: the hero scene. A small body on a Kerr geodesic passes through the disc of a spinning black hole, with its gravitational waveform underneath; "Throw in a star" adds a tidal disruption. The notes at the top say what is computed and what is schematic
 - `assets/emri.webp`: a still of the scene, shown when JavaScript is off
 - `assets/ConorDyson_CV.pdf`: CV (replace this file to update it)
 - `assets/og-image.jpg`: preview image shown when the site is shared
