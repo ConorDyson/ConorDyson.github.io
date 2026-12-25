@@ -499,8 +499,8 @@
     if (debris.length && steps % 4 === 0) collide();
     if (debris.length && steps > tornAt) record();
     if (event) {
-      if (old > 0 && form === 0) old = max(0, old - DT / 70);
-      if (settled) form = gather(t - torn);
+      if (old > 0) old = max(0, old - DT / 70);
+      if (!star && settled) form = gather(t - torn);
       if (form > 0.985) { event = false; old = 1; form = 0; fill.fill(0); debris = []; fresh = t; }
     }
     lit += ((event ? (1 - max(old, form)) * (star ? 0.3 + 2 / max(4, star.y[0]) : 0.35 + 0.5 * exp(-(t - torn) / 160)) : 0) - lit) * 0.04;
@@ -512,7 +512,7 @@
   }
   function throwStar() {
     const r = 46, th = PI / 2 - 0.35 * STAR.INC, L = STAR.L, s2 = sin(th) ** 2, pth = -sqrt(max(0, STAR.Q - cos(th) ** 2 * L * L / s2));
-    event = true; old = 1; form = 0; fill.fill(0); debris = [];
+    event = true; settled = hits = 0; old = 1; form = 0; fill.fill(0); debris = [];
     star = { L, y: Float64Array.of(r, th, az + PI / 4, -radial(r, th, pth, 1, L), pth) };
     star.was = star.y.slice(0, 3);
   }
