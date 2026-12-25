@@ -15,9 +15,9 @@
    kludge"). It follows the small body only: no radiation reaction, and nothing from the thrown-in star.
    What is schematic: the colours, the texture of the disc, the glow (purely visual), light travel times (left out), the size of the
    star and the energy spread of its debris (both exaggerated), the clock (slower while it is torn, faster while the stream
-   is away), the widening of the stream after periapsis, the shock where it meets itself, and the way it settles into a disc
-   (a damped motion towards circular orbits, not a fluid calculation). Their order and shape follow published simulations:
-   arXiv:2008.11731 (thin stream, half bound), 1906.05865 and 2008.04922 (self-crossing, thick eccentric disc),
+   is away), the shock where the stream meets itself, the spreading of the gas from there, and the way it settles into a disc
+   (each piece of gas slowed along the radius, not a fluid calculation). Their order and shape follow published simulations:
+   arXiv:2008.11731 (thin stream, half bound), 2106.01376 (still thin after periapsis), 1906.05865 and 2008.04922 (self-crossing, thick eccentric disc),
    1910.10154 (tilted orbit around a spinning hole).
    Lengths and times are in units of M. Without JavaScript or WebGL 2 a still (assets/emri.webp) is shown. */
 (() => {
@@ -116,7 +116,9 @@
   const ease = (a, b, x) => { x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
   const RFADE = 19;
   let old = 1, form = 0;                                     // how much of the old disc is left, how far the new one has formed
-  const formed = r => max(old, ease(0, 0.5, form * 2.4 - 0.9 * abs(log(r / 10)) - 0.35));
+  const NR = 24, fill = new Float32Array(NR), ring = r => min(1, max(0, log(r / RIN) / log(ROUT / RIN))) * (NR - 1);  // how full it is, ring by ring
+  const filled = r => { const x = min(NR - 1.001, ring(r)), i = floor(x); return fill[i] + (fill[i + 1] - fill[i]) * (x - i); };
+  const formed = r => max(old, filled(r));
   const cover = r => 0.97 * ease(RIN, RIN + 0.35, r) * (1 - ease(RFADE, ROUT, r)) * formed(r);
 
   // ---- the disc, drawn by the graphics card ----
@@ -129,6 +131,8 @@
   uniform vec2 size; uniform float S, tilt, az, time, old, form, lit; uniform int pass, nf; uniform vec4 hot[${NF}]; uniform vec2 heat[${NF}];
   out vec4 o;
   const float PI = 3.14159265, BC = ${BC}, SPIN = 0.7, RIN = 3.393, ROUT = 31.;
+  uniform float fill[${NR}];
+  float filled(float r) { float x = clamp(log(r / RIN) / log(ROUT / RIN), 0., 1.) * ${NR - 1}. * .9999; int i = int(x); return mix(fill[i], fill[i + 1], fract(x)); }
   float uAt(float b, float psi) {
     float x = min(${NP - 1}. - .001, psi / (3. * PI) * ${NP - 1}.);
     float y = b < BC ? min(${HB - 1}., -log((BC - b) / BC) / ${LIN} * ${HB - 1}.) : ${HB}. + max(0., log((b - BC) / ${EPS} + 1e-12) / ${LOUT}) * ${NB - HB - 1}.;
@@ -164,7 +168,7 @@
     if (cov < .002) return vec4(0.);
     float x = r * sqrt(r), g = sqrt(1. - 3. / r + 2. * SPIN / x) / (1. + SPIN / x) / (1. + omega(r) * lam * sin(tilt)), g2 = g * g;
     float F = max(0., 1. - sqrt(RIN * .985 / r)) / (r * r * r) * g2 * g2 * 1900.;
-    float n = gas(r, ph), fresh = smoothstep(0., .5, form * 2.4 - .9 * abs(log(r / 10.)) - .7 * (1. - n));
+    float n = gas(r, ph), fresh = smoothstep(0., 1., filled(r) * 1.6 - .6 * (1. - n));
     cov *= max(old, fresh); if (cov < .002) return vec4(0.);
     float v = .86 * pow(F, .27) * (.80 + .40 * n) + .16 * fresh * (1. - form) * (1. - old);   // hotter while it is new
     vec3 c = ramp(v) * (.62 + .76 * n);
@@ -224,7 +228,7 @@
   if (!prog) return;
   gl.useProgram(prog);
   const loc = n => gl.getUniformLocation(prog, n), un = {};
-  for (const n of ['rays', 'glow', 'size', 'S', 'tilt', 'az', 'time', 'old', 'form', 'lit', 'pass', 'nf', 'hot', 'heat']) un[n] = loc(n);
+  for (const n of ['rays', 'glow', 'size', 'S', 'tilt', 'az', 'time', 'old', 'form', 'lit', 'pass', 'nf', 'hot', 'heat', 'fill']) un[n] = loc(n);
   gl.bindVertexArray(gl.createVertexArray());
   const texture = (unit, filter) => {
     const x = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, x);
@@ -245,9 +249,11 @@
   const MANY = 2400, KEEP = 64, BITS = 12, NU = 192, NPSI = 256;   // pieces, steps of history kept, segments in a streak
   const VS2 = `#version 300 es
   precision highp float; precision highp int; precision highp sampler2D;
-  uniform sampler2D rays, bends, past; uniform float S, tilt, az, old, form, head, age, wide, dim, last;
+  uniform sampler2D rays, bends, past; uniform float S, tilt, az, old, head, age, wide, dim, last;
   out vec4 tint; out vec2 at;
   const float PI = 3.14159265, RIN = 3.393, ROUT = 31.;
+  uniform float fill[${NR}];
+  float filled(float r) { float x = clamp(log(r / RIN) / log(ROUT / RIN), 0., 1.) * ${NR - 1}. * .9999; int i = int(x); return mix(fill[i], fill[i + 1], fract(x)); }
   float grid(sampler2D m, vec2 p) {
     ivec2 i = ivec2(p); vec2 f = fract(p);
     return mix(mix(texelFetch(m, i, 0).r, texelFetch(m, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(m, i + ivec2(0, 1), 0).r, texelFetch(m, i + ivec2(1), 0).r, f.x), f.y);
@@ -271,7 +277,7 @@
     float b = grid(bends, vec2(min(sqrt(1. / r / .5), 1.) * ${NU - 1}. * .9999, psi / PI * ${NPSI - 1}. * .9999)) * r, v1 = 1.;
     if (cross < psi) {
       float q = 1. / max(1e-6, uAt(b, cross));
-      v1 = 1. - .97 * smoothstep(RIN, RIN + .35, q) * (1. - smoothstep(${RFADE}., ROUT, q)) * max(old, smoothstep(0., .5, form * 2.4 - .9 * abs(log(q / 10.)) - .35));
+      v1 = 1. - .97 * smoothstep(RIN, RIN + .35, q) * (1. - smoothstep(${RFADE}., ROUT, q)) * max(old, filled(q));
     }
     return vec3(500. + S * b * X / h, ${CY}. - S * b * Y / h, .22 + .78 * v1);
   }
@@ -280,7 +286,7 @@
     vec4 here = where(n * span); vec3 p = seen(here.xyz);
     vec2 a = seen(where(max(0., n - .04) * span).xyz).xy, b = seen(where(min(1., n + .04) * span).xyz).xy, d = a - b; float l = length(d);
     vec2 u = l > .02 ? d / l : vec2(1., 0.);
-    float r = length(here.xyz), grow = (1. + 1.7 * far) * (1. + 2.2 * loose), w = wide * grow * mix(1., .6, n), k = here.w * dim / grow * last * p.z;
+    float r = length(here.xyz), grow = (1. + .7 * far) * (1. + 3.4 * loose), w = wide * grow * mix(1., .6, n), k = here.w * dim / grow * last * p.z;
     vec2 q = p.xy + u * w * (1. - 2. * n) + vec2(-u.y, u.x) * w * side;
     float e = 1. - 2. * n; k *= mix(.8 * (exp(-3.2 * e * e) - .04), pow(1. - n, 1.3) * smoothstep(0., .2, n) * 1.4, smoothstep(.5, 4., l / .08 / w)) * min(1., 14. / max(1., l)) * pow(smoothstep(-5., 130., min(p.x, 1000. - p.x)), 2.) * pow(smoothstep(-5., 150., p.y), 2.) * clamp((595. - p.y) / 90., 0., 1.) * (1. - smoothstep(58., 88., r));
     vec3 c = mix(vec3(1., .88, .66), vec3(1., .72, .36), smoothstep(5., 12., r)); c = mix(c, vec3(1., .50, .21), smoothstep(11., 24., r)); c = mix(c, vec3(.92, .32, .14), smoothstep(24., 60., r));
@@ -294,7 +300,7 @@
   if (!flow) return;
   gl.useProgram(flow);
   const uf = {};
-  for (const n of ['rays', 'bends', 'past', 'S', 'tilt', 'az', 'old', 'form', 'head', 'age', 'wide', 'dim', 'last']) uf[n] = gl.getUniformLocation(flow, n);
+  for (const n of ['rays', 'bends', 'past', 'S', 'tilt', 'az', 'old', 'head', 'age', 'wide', 'dim', 'last', 'fill']) uf[n] = gl.getUniformLocation(flow, n);
   {                                                          // b / r of the direct ray, against sqrt(2 / r) and psi
     const m = new Float32Array(NU * NPSI);
     for (let i = 0; i < NU; i++) for (let j = 0; j < NPSI; j++) { const u = 0.5 * max(0.002, i / (NU - 1)) ** 2 + 1e-9; m[j * NU + i] = j ? bend(u, j / (NPSI - 1) * PI) * u : 0; }
@@ -315,7 +321,7 @@
       hot.set([f.r, f.ph, age, 0], 4 * n); heat.set([2.1 * min(1.1, 0.25 + f.size) * glow(age), 0.5 + 0.75 * f.size], 2 * n); n++;
     }
     gl.uniform1i(un.nf, n); gl.uniform4fv(un.hot, hot); gl.uniform2fv(un.heat, heat);
-    gl.uniform1f(un.S, S); gl.uniform1f(un.tilt, tilt); gl.uniform1f(un.az, az); gl.uniform1f(un.time, now); gl.uniform1f(un.old, old); gl.uniform1f(un.form, form); gl.uniform1f(un.lit, lit);
+    gl.uniform1f(un.S, S); gl.uniform1f(un.tilt, tilt); gl.uniform1f(un.az, az); gl.uniform1f(un.time, now); gl.uniform1f(un.old, old); gl.uniform1f(un.form, form); gl.uniform1fv(un.fill, fill); gl.uniform1f(un.lit, lit);
     const run = (pass, fb, src, w, h) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, w, h);
       gl.uniform1i(un.pass, pass); gl.uniform1i(un.glow, src); gl.uniform2f(un.size, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -342,7 +348,7 @@
   // ---- the scene ----
   const E0 = 0.967982566506, L0 = 2.466692942366, Q0 = 9.987229044838;       // p = 13, e = 0.35, inclination 52 degrees
   const body = Float64Array.of(20, PI / 2, 2.2, 0, -sqrt(Q0));
-  const STAR = { L: 0, Q: 0, INC: 55 * PI / 180, RP: 6, RT: 12.5, SIZE: 1.4 };   // parabolic; periapsis, where it breaks up, radius
+  const STAR = { L: 0, Q: 0, INC: 35 * PI / 180, RP: 6, RT: 12.5, SIZE: 1.4 };   // parabolic; periapsis, where it breaks up, radius
   {                                                          // its constants of motion, from the periapsis and the inclination
     let lo = 1, hi = 12; const ci = cos(STAR.INC), r = STAR.RP, D = r * r - 2 * r + a * a;
     for (let n = 0; n < 50; n++) { const G = (lo + hi) / 2, L = G * ci; if ((r * r + a * a - a * L) ** 2 > D * (r * r + (L - a) ** 2 + G * G - L * L)) lo = G; else hi = G; }
@@ -358,10 +364,10 @@
   function disrupt() {
     const [r, th, ph, , pth] = star.y, many = cssW < 500 ? 1500 : MANY;
     for (let i = 0; i < many; i++) {                         // spread evenly through the star, and much thinner across than along
-      const x = -1 + 2 * (i + 0.5) / many, thin = sqrt(1 - x * x), w = 0.035 * sqrt(random()), at = TAU * random(), y = w * cos(at), z = w * sin(at);
+      const x = -1 + 2 * (i + 0.5) / many, thin = sqrt(1 - x * x), w = 0.022 * sqrt(random()), at = TAU * random(), y = w * cos(at), z = w * sin(at);
       const E = 1 + SPREAD * x, L = star.L * (1 + 0.006 * y), rr = r + STAR.SIZE * x, h = th + STAR.SIZE * thin * z / r, m = pth * (1 + 0.006 * z);
       const s = Float64Array.of(rr, h, ph + STAR.SIZE * thin * y / (r * sin(th)), -radial(rr, h, m, E, L), m);
-      debris.push({ y: s, was: s.slice(0, 3), E, L, out: false, back: 0, fan: false, soft: 0, heat: -1e4, disc: 0, vr: 0, w: 0, inc: 0, node: 0, arg: 0, R: 0, thin: 0.3 + 0.7 * thin, gone: 0 });
+      debris.push({ y: s, was: s.slice(0, 3), E, L, out: false, back: 0, near: 1e9, met: false, soft: 0, heat: -1e4, gas: null, flat: 0, thin: 0.3 + 0.7 * thin, gone: 0 });
     }
     torn = t; star = null; settled = 0; tornAt = steps;
     record();
@@ -371,7 +377,7 @@
     for (let i = 0; i < debris.length; i++) {
       const d = debris[i], y = d.y, s = y[0] * sin(y[1]);
       past[4 * i] = s * cos(y[2]); past[4 * i + 1] = s * sin(y[2]); past[4 * i + 2] = y[0] * cos(y[1]);
-      past[4 * i + 3] = d.thin * (1 - d.gone) * (d.disc ? 1 - 0.45 * ease(0, 90, t - d.disc) - 0.55 * ease(0, 60, t - d.disc) * formed(y[0]) : 1) * (1 + 5 * (1 - exp((d.heat - t) / 12)) * exp((d.heat - t) / 34)) + 8 * floor(30 * d.soft);
+      past[4 * i + 3] = d.thin * (1 - d.gone) * (1 - d.flat * filled(y[0])) * (1 + 5 * (1 - exp((d.heat - t) / 12)) * exp((d.heat - t) / 34)) + 8 * floor(30 * d.soft);
     }
     gl.activeTexture(gl.TEXTURE4); gl.texSubImage2D(gl.TEXTURE_2D, 0, steps % KEEP, 0, 1, MANY, gl.RGBA, gl.FLOAT, past);
   }
@@ -387,8 +393,8 @@
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     }
     gl.useProgram(flow); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-    gl.uniform1f(uf.S, S); gl.uniform1f(uf.tilt, tilt); gl.uniform1f(uf.az, az); gl.uniform1f(uf.old, old); gl.uniform1f(uf.form, form);
-    gl.uniform1f(uf.head, tornAt % KEEP + age % KEEP); gl.uniform1f(uf.age, age); gl.uniform1f(uf.last, 1 - ease(0.7, 0.98, form));
+    gl.uniform1f(uf.S, S); gl.uniform1f(uf.tilt, tilt); gl.uniform1f(uf.az, az); gl.uniform1f(uf.old, old); gl.uniform1fv(uf.fill, fill);
+    gl.uniform1f(uf.head, tornAt % KEEP + age % KEEP); gl.uniform1f(uf.age, age); gl.uniform1f(uf.last, 1 - ease(0.75, 0.98, form));
     const near = S / S0, young = 1 - ease(0, 175, age), wide0 = 3.4 + 21 * young * young, few = MANY / debris.length, thin = Math.pow(ease(0, 340, age), 1.6);
     for (const [wide, dim] of [[wide0, 0.016 * Math.pow(3.4 / wide0, 1.8) + 0.27 * thin], [12, 0.001 + 0.04 * thin]]) {     // the stream, then the light round it
       gl.uniform1f(uf.wide, wide * near); gl.uniform1f(uf.dim, dim * few * ease(0, 20, age));
@@ -401,46 +407,63 @@
     }
     gl.disable(gl.BLEND);
   }
-  // the squeeze at periapsis heats the stream, which leaves it wider (drawn, not computed)
-  function spread(d) {
-    const g = () => random() + random() + random() - 1.5, L = d.L * (1 + 0.05 * g()), m = d.y[4] + 0.3 * g(), p = radial(d.y[0], d.y[1], m, d.E, L);
-    d.fan = true; if (p > 0.02) { d.L = L; d.y[4] = m; d.y[3] = p; }
-  }
-  // where the stream on its way out runs into the stream still falling in: a shock, which takes the radial motion away
-  const NC = 48, CELL = 2, cells = new Uint8Array(NC ** 3);
-  function cell(y) {
-    const s = y[0] * sin(y[1]), i = Math.floor(s * cos(y[2]) / CELL) + NC / 2, j = Math.floor(s * sin(y[2]) / CELL) + NC / 2, k = Math.floor(y[0] * cos(y[1]) / CELL) + NC / 2;
-    return i < 0 || j < 0 || k < 0 || i >= NC || j >= NC || k >= NC ? -1 : (i * NC + j) * NC + k;
-  }
+  // The stream stays thin round the hole (Bonnerot & Lu, arXiv:2106.01376) until, turned by precession, it runs into the
+  // part still falling in. There a shock stops the two head-on motions and throws the gas out on all sides; what is left is
+  // the sideways motion, with which the gas falls back in and gathers in a ring. The meeting point is computed, the gas is drawn.
+  const xyz = y => { const s = y[0] * sin(y[1]); return [s * cos(y[2]), s * sin(y[2]), y[0] * cos(y[1])]; };
+  const moving = d => { const a = xyz(d.was), b = xyz(d.y); return [(b[0] - a[0]) / DT, (b[1] - a[1]) / DT, (b[2] - a[2]) / DT]; };
   function collide() {
-    cells.fill(0); let any = false;
-    for (const d of debris) if (d.fan && !d.disc && !d.gone) { const c = cell(d.y); if (c >= 0) { cells[c] |= 1; any = true; } }
-    if (!any) return;
-    for (const d of debris) if (d.out && !d.back && !d.gone && d.y[0] > 10) { const c = cell(d.y); if (c >= 0) cells[c] |= 2; }
-    for (const d of debris) if (d.out && !d.disc && !d.gone && (d.fan || d.y[0] > 10)) {
-      const c = cell(d.y); if (c < 0 || cells[c] !== 3 || random() > (d.fan ? 0.8 : 0.16)) continue;
-      settle(d); d.vr = 0.3 * d.vr + 0.12 * (random() - 0.5); d.inc *= 1 + 0.3 * (random() - 0.5); hits++;
+    const out = [], into = [];
+    for (const d of debris) if (!d.gone && !d.gas && d.out && d.y[0] > 11) { d.at = xyz(d.y); (d.back ? out : into).push(d); }
+    for (const d of out) {
+      let h = 1e9, e = null;
+      for (const o of into) { const g = hypot(d.at[0] - o.at[0], d.at[1] - o.at[1], d.at[2] - o.at[2]); if (g < h) { h = g; e = o; } }
+      if (d.near < 1.6 && h > d.near || d.y[3] < 0) shock(d, e && h < 4 ? moving(e) : null);
+      else if (h < 1.6 && !e.met) { e.met = true; if (random() < 0.25) shock(e, moving(d)); }
+      d.near = min(d.near, h);
     }
   }
-  // debris that has come back: its orbit, kept as a tilted circle of changing radius, sinks into the plane of the disc
-  function settle(d) {
-    const y = d.y;
-    if (!d.disc) {
-      const at = v => [v[0] * sin(v[1]) * cos(v[2]), v[0] * sin(v[1]) * sin(v[2]), v[0] * cos(v[1])], p = at(d.was), n = at(y);
-      const l = [p[1] * n[2] - p[2] * n[1], p[2] * n[0] - p[0] * n[2], p[0] * n[1] - p[1] * n[0]], m = hypot(...l) || 1;
-      d.inc = Math.acos(l[2] / m); d.node = Math.atan2(l[0], -l[1]);
-      const c = cos(d.node), s = sin(d.node);
-      d.arg = Math.atan2((n[1] * c - n[0] * s) * cos(d.inc) + n[2] * sin(d.inc), n[0] * c + n[1] * s);
-      d.disc = t; d.vr = (y[0] - d.was[0]) / DT; d.w = m / (y[0] * d.was[0] * DT); d.R = RIN + 0.6 + 15 * Math.pow(random(), 1.3); d.heat = t; settled++;
-    }
-    const w = 0.026;                                         // eccentric at first, and thick
-    d.vr += (-w * w * (y[0] - d.R) - 0.6 * w * d.vr) * DT;
-    d.w += (Om(d.R) * (d.R / max(y[0], RIN)) ** 2 - d.w) * 0.05 * DT; d.inc *= 1 - 0.007 * DT;
-    y[0] = max(RIN, y[0] + d.vr * DT); d.arg += d.w * DT; onRing(d, 0, y);
+  const blank = new Float32Array(4 * KEEP);
+  function forget(d) {                                       // a piece used again starts without a trail
+    const p = d.gas.p; for (let i = 0; i < KEEP; i++) blank.set([p[0], p[1], p[2], 0], 4 * i);
+    gl.activeTexture(gl.TEXTURE4); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, debris.indexOf(d), KEEP, 1, gl.RGBA, gl.FLOAT, blank);
   }
-  function onRing(d, n, y) {                                 // where it was n units of time ago
-    const g = d.arg - n * d.w; if (n) y[0] = max(RIN, d.y[0] - n * d.vr);
-    y[1] = Math.acos(sin(d.inc) * sin(g)); y[2] = d.node + Math.atan2(cos(d.inc) * sin(g), cos(g));
+  function shock(d, other) {
+    const p = xyz(d.y), v = moving(d), m = other ? v.map((x, i) => 0.5 * (x + other[i])) : v.map(x => 0.6 * x), c = other ? 0.5 * hypot(v[0] - other[0], v[1] - other[1], v[2] - other[2]) : 0.05;
+    let more = 3;                                            // the gas of one piece is shared with pieces that have left the scene
+    for (const e of [d, ...debris.filter(o => o.gone && !o.gas && more-- > 0)]) {
+      const z = 2 * random() - 1, a = TAU * random(), k = c * 0.42 * Math.cbrt(random()), s = sqrt(1 - z * z);
+      e.gas = { p: p.slice(), v: [m[0] + k * s * cos(a), m[1] + k * s * sin(a), m[2] + 0.6 * k * z], R: RIN + 0.5 + 22 * Math.pow(random(), 1.7), since: t };
+      e.heat = t; e.gone = 0; e.soft = max(e.soft, 0.1); e.flat = 0; e.thin = 0.8; settled++;
+      if (e !== d) { e.y.set(d.y); forget(e); }
+    }
+    hits++;
+  }
+  // the gas: gravity, friction along the radius, a slow turn into the plane of the disc, and a slow spreading in and out
+  function flow3(d) {
+    const g = d.gas, p = g.p, v = g.v, r = hypot(...p), a = 1 / (r - 1.13) ** 2 / r, age = t - g.since;
+    for (let i = 0; i < 3; i++) v[i] -= a * p[i] * DT;
+    const vr = (v[0] * p[0] + v[1] * p[1] + v[2] * p[2]) / r, loss = 0.022 * ease(20, 120, age) * DT, turn = 1 + 0.006 * ease(90, 200, age) * max(-1, min(1, (g.R - r) / 4)) * DT;
+    for (let i = 0; i < 3; i++) { const u = vr * p[i] / r; v[i] = u * (1 - loss) + (v[i] - u) * turn; p[i] += v[i] * DT; }
+    const lx = p[1] * v[2] - p[2] * v[1], ly = p[2] * v[0] - p[0] * v[2], lz = p[0] * v[1] - p[1] * v[0], h = hypot(lx, ly), inc = Math.atan2(h, lz);
+    if (h > 1e-6) {
+      const w = 0.014 * ease(10, 90, age) * inc * DT, kx = ly / h, ky = -lx / h;        // about the line of nodes
+      for (const u of [p, v]) { const x = u[0], y = u[1], z = u[2]; u[0] = x + w * ky * z; u[1] = y - w * kx * z; u[2] = z + w * (kx * y - ky * x); }
+    }
+    d.flat = max(d.flat, 1 - ease(0.05, 0.3, inc));
+    const q = hypot(...p); d.y[0] = q; d.y[1] = Math.acos(p[2] / q); d.y[2] = Math.atan2(p[1], p[0]);
+    if (q < RIN) d.gone = 1;
+  }
+  const mass = new Float32Array(NR);
+  function gather(since) {                                   // the disc is drawn where the gas has come to lie, and as full as it has become
+    mass.fill(0); let sum = 0; const one = 0.6 / debris.length * 100;
+    for (const d of debris) if (d.gas && !d.gone && d.flat > 0) { const x = ring(d.y[0]), i = min(NR - 2, floor(x)), w = d.flat * one * 15 / max(4, d.y[0]); mass[i] += w * (1 - x + i); mass[i + 1] += w * (x - i); }
+    const rest = ease(1230, 1470, since);
+    for (let i = 0; i < NR; i++) {
+      let m = 0, n = 0; for (let k = -2; k <= 2; k++) if (mass[i + k] !== undefined) { const w = 3 - abs(k); m += w * mass[i + k]; n += w; }
+      const to = max(rest, 1 - exp(-1.1 * m / n)); fill[i] += max(0, to - fill[i]) * 0.012; sum += fill[i];
+    }
+    return sum / NR;
   }
   // second time derivative of x_i x_j along the orbit, by central differences: xx, xy, xz, yy, yz, zz
   let m1 = null, m2 = null;
@@ -464,27 +487,24 @@
     for (const d of debris) {
       if (d.gone >= 1) continue;
       d.was[0] = d.y[0]; d.was[1] = d.y[1]; d.was[2] = d.y[2];
-      if (d.disc) settle(d); else {
+      if (d.gas) flow3(d); else {
         const in0 = d.y[3] < 0;
         step(d.y, d.E, d.L, DT);
         if (d.y[3] < 0 && !in0) d.out = true;                // past its farthest point, on the way back
         if (d.out && in0 && d.y[3] > 0 && !d.back) d.back = t;               // round the hole again: its ellipse has turned by relativistic precession
-        if (d.back && !d.fan && d.y[0] > 10.5) spread(d);
-        if (d.back && (d.y[3] < 0 || t - d.back > 190)) settle(d);
       }
-      if (d.fan || d.disc) d.soft = min(1, d.soft + DT / 45);
+      if (d.gas) d.soft = min(1, d.soft + DT / 50);
       if (!(d.y[0] > RH * 1.05) || d.y[0] > (d.E < 1 ? 140 : 90)) d.gone = 1;
     }
     if (debris.length && steps % 4 === 0) collide();
     if (debris.length && steps > tornAt) record();
     if (event) {
-      const since = t - torn, on = star ? 0 : ease(790, 1360, since) * min(1, settled / (0.1 * debris.length));
       if (old > 0 && form === 0) old = max(0, old - DT / 70);
-      form = max(form, form + (on - form) * 0.015);
-      if (form > 0.985) { event = false; old = 1; form = 0; debris = []; fresh = t; }
+      if (settled) form = gather(t - torn);
+      if (form > 0.985) { event = false; old = 1; form = 0; fill.fill(0); debris = []; fresh = t; }
     }
     lit += ((event ? (1 - max(old, form)) * (star ? 0.3 + 2 / max(4, star.y[0]) : 0.35 + 0.5 * exp(-(t - torn) / 160)) : 0) - lit) * 0.04;
-    const back = event && !star && t - torn > 45 && form < 0.35 ? 1 : 0, was1 = away;
+    const back = event && !star && t - torn > 45 && form < 0.2 ? 1 : 0, was1 = away;
     drift += (back - drift) * 0.016; away += (drift - away) * 0.016; if (abs(away - was1) > 1e-6) view();
     // a slower clock while the star is torn, a faster one while the stream is away
     const slowly = (star && star.y[0] < 17) || (!star && t - torn < 70);
@@ -492,7 +512,7 @@
   }
   function throwStar() {
     const r = 46, th = PI / 2 - 0.35 * STAR.INC, L = STAR.L, s2 = sin(th) ** 2, pth = -sqrt(max(0, STAR.Q - cos(th) ** 2 * L * L / s2));
-    event = true; old = 1; form = 0; debris = [];
+    event = true; old = 1; form = 0; fill.fill(0); debris = [];
     star = { L, y: Float64Array.of(r, th, az + PI / 4, -radial(r, th, pth, 1, L), pth) };
     star.was = star.y.slice(0, 3);
   }
