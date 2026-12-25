@@ -520,7 +520,6 @@
   // ---- drawing what moves, in a 1000 x 790 frame ----
   const GHOST = 0.22;                                        // what lies behind the disc is still hinted at
   const seen = () => GHOST + (1 - GHOST) * q[2];
-  const side = x => min(1, max(0, min(x, 1000 - x) / 60));
   const mid = (a, b, f) => a + (b - a) * f;
   function place(y0, y1, f) { project(mid(y0[0], y1[0], f), mid(y0[1], y1[1], f), mid(y0[2], y1[2], f)); }
   function orb(size, core, halo, alpha) {                    // a small bright body with a soft halo, at q
@@ -559,10 +558,11 @@
     if (star) { y0 = star.was; y1 = star.y; v = min(1, (47 - y1[0]) / 5 + 0.05); }
     else if (debris.length && t - torn < 75) { const d = debris[debris.length >> 1]; y0 = d.was; y1 = d.y; v = 1 - ease(15, 80, t - torn); body = 1 - ease(4, 36, t - torn); } else return;
     place(y0, y1, f); const x = q[0], y = q[1], r = y1[0], R = STAR.SIZE * S, pull = 1 + 0.35 * Math.pow(STAR.RT / max(mid(y0[0], y1[0], f), 9), 3);
-    ctx.save(); ctx.translate(x, y); ctx.globalAlpha = v * side(x) * seen();
-    let g = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 4.6);
+    ctx.save(); ctx.translate(x, y); const room = min(x, 1000 - x, y), H = max(1, min(R * 4.6, room));      // its light ends before the edge of the picture does
+    ctx.globalAlpha = v * min(1, max(0, (room - R) / 60)) * seen();
+    let g = ctx.createRadialGradient(0, 0, 0, 0, 0, H);
     g.addColorStop(0, 'rgba(255,196,110,.6)'); g.addColorStop(0.3, 'rgba(255,170,90,.22)'); g.addColorStop(1, 'rgba(255,150,80,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R * 4.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, H, 0, TAU); ctx.fill();
     project(r * 0.92, mid(y0[1], y1[1], f), mid(y0[2], y1[2], f)); const ux = q[0] - x, uy = q[1] - y;      // seen end on, the stretch does not show
     const long = 1 + (pull - 1) * body * min(1, hypot(ux, uy) / (0.08 * r * S)) ** 2;
     ctx.globalAlpha *= body; ctx.rotate(Math.atan2(uy, ux)); ctx.scale(long, 1 / sqrt(long));
