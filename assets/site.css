@@ -57,7 +57,6 @@ main .sleeve, .foot { background: var(--knit), var(--night); }
 .scene-star { position: absolute; left: 4%; bottom: 26%; min-height: 40px; padding: .4rem .95rem; border: 1px solid rgba(234, 192, 108, .45); border-radius: 999px; background: rgba(14, 36, 28, .55); color: var(--ice); font: 500 .92rem/1.2 var(--text); cursor: pointer; transition: opacity .3s; }
 .scene-star:hover { background: rgba(234, 192, 108, .16); }
 .scene-star:disabled { opacity: .35; cursor: default; }
-.scene-label { position: absolute; left: 4%; bottom: 17.5%; color: var(--mist); font-size: 1.05rem; font-weight: 500; line-height: 1; pointer-events: none; }
 
 .name { font: 480 clamp(3rem, 5.6vw, 4.6rem)/1.02 var(--display); letter-spacing: -.02em; margin: 0 0 1.1rem; }
 .role { font-weight: 600; font-size: 1.15rem; line-height: 1.4; margin: 0 0 1rem; max-width: 26em; }
